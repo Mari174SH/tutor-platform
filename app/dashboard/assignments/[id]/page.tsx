@@ -115,6 +115,26 @@ export default function AssignmentDetailsPage() {
     }
   }
 
+  // ФУНКЦИЯ РАЗБЛОКИРОВКИ ДЗ
+  const handleUnlockAssignment = async (studentId: string) => {
+    if (!confirm('Разблокировать ДЗ для этого ученика? Его ответы сохранятся, но он сможет их изменить и отправить заново.')) {
+      return;
+    }
+
+    const { error } = await supabase
+      .from('hw_submissions')
+      .update({ is_submitted: false, is_correct: null })
+      .eq('assignment_id', assignmentId)
+      .eq('student_id', studentId);
+
+    if (error) {
+      alert('Ошибка при разблокировке: ' + error.message);
+    } else {
+      alert('ДЗ разблокировано! Ученик может зайти и дорешать.');
+      window.location.reload(); // Перезагружаем, чтобы увидеть изменения
+    }
+  };
+
   const stats = useMemo(() => {
     let testScore = 0;
     let testMaxScore = 0;
@@ -166,19 +186,30 @@ export default function AssignmentDetailsPage() {
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
           <div className="md:col-span-1 bg-white rounded-lg shadow p-4 h-fit">
             <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-3">Ученики</h2>
-            <div className="space-y-1">
+            <div className="space-y-2">
               {students.map((student) => (
-                <button
-                  key={student.student_id}
-                  onClick={() => setSelectedStudentId(student.student_id)}
-                  className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
-                    selectedStudentId === student.student_id 
-                      ? 'bg-blue-50 text-blue-700 font-medium' 
-                      : 'text-gray-700 hover:bg-gray-50'
-                  }`}
-                >
-                  {student.hw_profiles?.full_name || 'Без имени'}
-                </button>
+                <div key={student.student_id}>
+                  <button
+                    onClick={() => setSelectedStudentId(student.student_id)}
+                    className={`w-full text-left px-3 py-2 rounded-md text-sm transition-colors ${
+                      selectedStudentId === student.student_id 
+                        ? 'bg-blue-50 text-blue-700 font-medium' 
+                        : 'text-gray-700 hover:bg-gray-50'
+                    }`}
+                  >
+                    {student.hw_profiles?.full_name || 'Без имени'}
+                  </button>
+                  
+                  {/* Кнопка разблокировки для выбранного ученика */}
+                  {selectedStudentId === student.student_id && (
+                    <button
+                      onClick={() => handleUnlockAssignment(student.student_id)}
+                      className="mt-1 w-full text-xs bg-yellow-100 text-yellow-800 px-2 py-1.5 rounded hover:bg-yellow-200 font-medium transition-colors"
+                    >
+                      🔓 Разблокировать ДЗ
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           </div>
