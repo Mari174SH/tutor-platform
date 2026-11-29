@@ -64,7 +64,9 @@ export default function StudentAssignmentPage() {
         const savedSubResults: Record<number, Record<number, boolean>> = {}
         const savedResults: Record<number, boolean> = {}
         const savedScores: Record<number, number | null> = {}
-        let isSubmitted = false
+        
+        // ГЛАВНОЕ: смотрим на is_submitted, а не на наличие записей
+        let isSubmitted = false;
         
         subs.forEach(sub => {
           if (sub.answer_text && sub.answer_text.startsWith('{')) {
