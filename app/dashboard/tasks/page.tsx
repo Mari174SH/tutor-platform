@@ -16,6 +16,7 @@ function TasksContent() {
   const [subtopics, setSubtopics] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
 
+  // Фильтры берем из URL
   const [selectedTopic, setSelectedTopic] = useState(searchParams.get('topic') || '')
   const [selectedSubtopic, setSelectedSubtopic] = useState(searchParams.get('subtopic') || '')
 
@@ -27,27 +28,29 @@ function TasksContent() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return router.push('/login')
 
-    const { data: topicsData } = await supabase.from('hw_topics').select('*').order('topic_number')
+    // Загружаем темы
+    const { data: topicsData, error: topicsError } = await supabase.from('hw_topics').select('*').order('topic_number')
+    if (topicsError) console.error("Ошибка тем:", topicsError)
     if (topicsData) setTopics(topicsData)
 
-    // Сортируем задания: сначала по номеру задания, потом по ID
-    const { data: tasksData } = await supabase
+    // Загружаем задания (без фильтрации в запросе, фильтруем на клиенте)
+    const { data: tasksData, error: tasksError } = await supabase
       .from('hw_tasks')
       .select('*')
+      .order('created_at', { ascending: false })
     
+    if (tasksError) {
+      console.error("Ошибка заданий:", tasksError)
+    }
     if (tasksData) {
-      const sorted = tasksData.sort((a, b) => {
-        const numA = parseInt(a.task_number) || 999;
-        const numB = parseInt(b.task_number) || 999;
-        if (numA !== numB) return numA - numB;
-        return a.id - b.id;
-      })
-      setTasks(sorted)
+      console.log("Всего заданий загружено:", tasksData.length)
+      setTasks(tasksData)
     }
 
     setLoading(false)
   }
 
+  // Обновляем URL при смене фильтров
   const updateUrl = (topic: string, subtopic: string) => {
     const params = new URLSearchParams()
     if (topic) params.set('topic', topic)
@@ -72,7 +75,9 @@ function TasksContent() {
 
   const filteredTasks = useMemo(() => {
     return tasks.filter(task => {
+      // Если тема не выбрана — показываем все (или можно скрыть)
       if (selectedTopic && task.topic_id !== parseInt(selectedTopic)) return false
+      // Если подтема выбрана — фильтруем по ней
       if (selectedSubtopic && task.subtopic_id !== parseInt(selectedSubtopic)) return false
       return true
     })
@@ -140,7 +145,9 @@ function TasksContent() {
         </div>
 
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">Найдено заданий: {filteredTasks.length}</p>
+          <p className="text-sm text-gray-500">
+            Найдено заданий: {filteredTasks.length} (из {tasks.length} всего)
+          </p>
           
           {filteredTasks.map((task) => (
             <div key={task.id} id={`task-${task.id}`} className="rounded-lg bg-white p-4 shadow border border-gray-100 flex justify-between items-start">
