@@ -14,41 +14,26 @@ function TasksContent() {
   const [tasks, setTasks] = useState<any[]>([])
   const [topics, setTopics] = useState<any[]>([])
   const [subtopics, setSubtopics] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(false) // Теперь loading только для заданий
+  const [initialLoading, setInitialLoading] = useState(true) // Для загрузки тем
 
   // Фильтры берем из URL
   const [selectedTopic, setSelectedTopic] = useState(searchParams.get('topic') || '')
   const [selectedSubtopic, setSelectedSubtopic] = useState(searchParams.get('subtopic') || '')
 
+  // Загружаем только темы и подтемы при старте
   useEffect(() => {
-    fetchData()
-  }, [])
+    const fetchInitialData = async () => {
+      const { data: { user } } = await supabase.auth.getUser()
+      if (!user) return router.push('/login')
 
-  const fetchData = async () => {
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return router.push('/login')
-
-    // Загружаем темы
-    const { data: topicsData, error: topicsError } = await supabase.from('hw_topics').select('*').order('topic_number')
-    if (topicsError) console.error("Ошибка тем:", topicsError)
-    if (topicsData) setTopics(topicsData)
-
-    // Загружаем задания (без фильтрации в запросе, фильтруем на клиенте)
-    const { data: tasksData, error: tasksError } = await supabase
-      .from('hw_tasks')
-      .select('*')
-      .order('created_at', { ascending: false })
-    
-    if (tasksError) {
-      console.error("Ошибка заданий:", tasksError)
+      const { data: topicsData } = await supabase.from('hw_topics').select('*').order('topic_number')
+      if (topicsData) setTopics(topicsData)
+      
+      setInitialLoading(false)
     }
-    if (tasksData) {
-      console.log("Всего заданий загружено:", tasksData.length)
-      setTasks(tasksData)
-    }
-
-    setLoading(false)
-  }
+    fetchInitialData()
+  }, [supabase, router])
 
   // Обновляем URL при смене фильтров
   const updateUrl = (topic: string, subtopic: string) => {
@@ -58,6 +43,7 @@ function TasksContent() {
     router.replace(`/dashboard/tasks?${params.toString()}`)
   }
 
+  // Загружаем подтемы при выборе темы
   useEffect(() => {
     updateUrl(selectedTopic, selectedSubtopic)
     
@@ -73,15 +59,35 @@ function TasksContent() {
     fetchSubtopics()
   }, [selectedTopic, supabase])
 
-  const filteredTasks = useMemo(() => {
-    return tasks.filter(task => {
-      // Если тема не выбрана — показываем все (или можно скрыть)
-      if (selectedTopic && task.topic_id !== parseInt(selectedTopic)) return false
-      // Если подтема выбрана — фильтруем по ней
-      if (selectedSubtopic && task.subtopic_id !== parseInt(selectedSubtopic)) return false
-      return true
-    })
-  }, [tasks, selectedTopic, selectedSubtopic])
+  // ГЛАВНОЕ: Загружаем задания только при наличии фильтров
+  useEffect(() => {
+    if (!selectedTopic) {
+      setTasks([])
+      return
+    }
+
+    const fetchTasks = async () => {
+      setLoading(true)
+      
+      let query = supabase.from('hw_tasks').select('*').eq('topic_id', parseInt(selectedTopic))
+      
+      if (selectedSubtopic) {
+        query = query.eq('subtopic_id', parseInt(selectedSubtopic))
+      }
+      
+      const { data, error } = await query.order('created_at', { ascending: false })
+      
+      if (error) {
+        console.error("Ошибка загрузки заданий:", error)
+        setTasks([])
+      } else if (data) {
+        setTasks(data)
+      }
+      setLoading(false)
+    }
+
+    fetchTasks()
+  }, [selectedTopic, selectedSubtopic, supabase])
 
   const handleDelete = async (id: number) => {
     if (!confirm('Удалить задание?')) return
@@ -89,7 +95,7 @@ function TasksContent() {
     if (!error) setTasks(tasks.filter(t => t.id !== id))
   }
 
-  if (loading) return <div className="p-8 text-center">Загрузка...</div>
+  if (initialLoading) return <div className="p-8 text-center">Загрузка...</div>
 
   return (
     <div className="min-h-screen bg-gray-50 p-8">
@@ -112,7 +118,7 @@ function TasksContent() {
               onChange={(e) => setSelectedTopic(e.target.value)}
               className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
             >
-              <option value="">Все темы</option>
+              <option value="">-- Выберите тему --</option>
               {topics.map(t => (
                 <option key={t.id} value={t.id}>
                   {t.exam_type === 'ege' ? 'ЕГЭ' : 'ОГЭ'} | {t.subject} | {t.topic_number ? `№${t.topic_number}` : ''} {t.title}
@@ -145,58 +151,62 @@ function TasksContent() {
         </div>
 
         <div className="space-y-4">
-          <p className="text-sm text-gray-500">
-            Найдено заданий: {filteredTasks.length} (из {tasks.length} всего)
-          </p>
-          
-          {filteredTasks.map((task) => (
-            <div key={task.id} id={`task-${task.id}`} className="rounded-lg bg-white p-4 shadow border border-gray-100 flex justify-between items-start">
-              <div className="flex-1">
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-xs font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded">ID: {task.id}</span>
-                  <h3 className="font-medium text-gray-900">{task.title || 'Без названия'}</h3>
-                </div>
-                
-                <div className="flex flex-wrap gap-2 mt-1 mb-2 text-xs">
-                  <span className="bg-purple-100 text-purple-700 px-2 py-0.5 rounded font-medium">
-                    {task.exam_type === 'ege' ? 'ЕГЭ' : 'ОГЭ'}
-                  </span>
-                  <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium">
-                    {task.subject || 'Без предмета'}
-                  </span>
-                  {task.task_number && (
-                    <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium">
-                      Задание №{task.task_number}
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-2 text-sm text-gray-600 line-clamp-3">
-                  <MathText text={task.content_html} />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-2 ml-4 shrink-0">
-                <Link 
-                  href={`/dashboard/tasks/edit/${task.id}?returnTopic=${selectedTopic}&returnSubtopic=${selectedSubtopic}`}
-                  className="text-xs text-center rounded bg-blue-50 px-3 py-1.5 text-blue-600 hover:bg-blue-100 font-medium"
-                >
-                  Редактировать
-                </Link>
-                <button 
-                  onClick={() => handleDelete(task.id)}
-                  className="text-xs rounded bg-red-50 px-3 py-1.5 text-red-600 hover:bg-red-100 font-medium"
-                >
-                  Удалить
-                </button>
-              </div>
+          {!selectedTopic ? (
+            <div className="text-center p-8 text-gray-500 bg-white rounded-lg shadow">
+              Выберите тему, чтобы увидеть задания.
             </div>
-          ))}
-          
-          {filteredTasks.length === 0 && (
+          ) : loading ? (
+            <div className="text-center p-8 text-gray-500 bg-white rounded-lg shadow">
+              Загрузка заданий...
+            </div>
+          ) : tasks.length === 0 ? (
             <div className="text-center p-8 text-gray-500 bg-white rounded-lg shadow">
               Заданий по выбранным фильтрам не найдено.
             </div>
+          ) : (
+            tasks.map((task) => (
+              <div key={task.id} id={`task-${task.id}`} className="rounded-lg bg-white p-4 shadow border border-gray-100 flex justify-between items-start">
+                <div className="flex-1">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs font-bold text-gray-400 bg-gray-100 px-2 py-0.5 rounded">ID: {task.id}</span>
+                    <h3 className="font-medium text-gray-900">{task.title || 'Без названия'}</h3>
+                  </div>
+                  
+                  <div className="flex flex-wrap gap-2 mt-1 mb-2 text-xs">
+                    <span className="bg-purple-100 text-purple-700 px-2 py-0.5 rounded font-medium">
+                      {task.exam_type === 'ege' ? 'ЕГЭ' : 'ОГЭ'}
+                    </span>
+                    <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium">
+                      {task.subject || 'Без предмета'}
+                    </span>
+                    {task.task_number && (
+                      <span className="bg-gray-100 text-gray-700 px-2 py-0.5 rounded font-medium">
+                        Задание №{task.task_number}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="mt-2 text-sm text-gray-600 line-clamp-3">
+                    <MathText text={task.content_html} />
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-2 ml-4 shrink-0">
+                  <Link 
+                    href={`/dashboard/tasks/edit/${task.id}?returnTopic=${selectedTopic}&returnSubtopic=${selectedSubtopic}`}
+                    className="text-xs text-center rounded bg-blue-50 px-3 py-1.5 text-blue-600 hover:bg-blue-100 font-medium"
+                  >
+                    Редактировать
+                  </Link>
+                  <button 
+                    onClick={() => handleDelete(task.id)}
+                    className="text-xs rounded bg-red-50 px-3 py-1.5 text-red-600 hover:bg-red-100 font-medium"
+                  >
+                    Удалить
+                  </button>
+                </div>
+              </div>
+            ))
           )}
         </div>
       </div>
