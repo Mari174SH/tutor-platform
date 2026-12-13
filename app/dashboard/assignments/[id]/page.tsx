@@ -381,7 +381,7 @@ export default function AssignmentDetailsPage() {
                                 {task.solution_html && (
                                   <div className="mt-2 pt-2 border-t border-yellow-200">
                                     <p className="text-xs font-bold text-yellow-800 uppercase mb-1">Решение:</p>
-                                    <div className="text-sm text-gray-800 whitespace-pre-wrap">{task.solution_html}</div>
+                                    <div className="text-sm text-gray-800"><MathText text={task.solution_html} /></div>
                                   </div>
                                 )}
                               </div>
